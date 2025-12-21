@@ -1,49 +1,109 @@
-from pyrogram import Client, filters
-from pytgcalls import PyTgCalls
-from pytgcalls.types.input_stream import InputStream, InputAudioStream
-import youtube_dl
 import os
+import asyncio
+import subprocess
 
-API_ID = 36549849  # apka API_ID
-API_HASH = "ad1fc69799c0dcda94eec0d444e399ed"
-BOT_TOKEN = "8055723339:AAEV59ZFb0zL_jMFnLANkxtPjn8p99AZRpw"
+from pyrogram import Client, filters
+from pyrogram.types import Message
 
-app = Client("music_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
-pytgcalls = PyTgCalls(app)
+from pytgcalls import PyTgCalls
+from pytgcalls.types.input_stream import AudioPiped
+from pytgcalls.types.input_stream.quality import HighQualityAudio
 
-# Download function
-def download_song(url):
-    ydl_opts = {
-        'format': 'bestaudio/best',
-        'outtmpl': 'song.%(ext)s',
-        'noplaylist': True,
-    }
-    with youtube_dl.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        return f"song.{info['ext']}"
+# ================= CONFIG ================= #
 
-# /play command
-@app.on_message(filters.command("play") & filters.private)
-def play_song(client, message):
+API_ID = 123456
+API_HASH = "YOUR_API_HASH"
+BOT_TOKEN = "YOUR_BOT_TOKEN"
+STRING_SESSION = "YOUR_STRING_SESSION"
+
+# ========================================= #
+
+bot = Client(
+    "music_bot",
+    api_id=API_ID,
+    api_hash=API_HASH,
+    bot_token=BOT_TOKEN,
+)
+
+assistant = Client(
+    "assistant",
+    api_id=API_ID,
+    api_hash=API_HASH,
+    session_string=STRING_SESSION,
+)
+
+pytgcalls = PyTgCalls(assistant)
+
+DOWNLOAD_DIR = "downloads"
+os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+
+# ================= UTILITIES ================= #
+
+def download_audio(query: str) -> str:
+    output_file = f"{DOWNLOAD_DIR}/audio.mp3"
+    cmd = [
+        "yt-dlp",
+        "-x",
+        "--audio-format",
+        "mp3",
+        "-o",
+        output_file,
+        query,
+    ]
+    subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return output_file
+
+# ================= COMMANDS ================= #
+
+@bot.on_message(filters.command("start"))
+async def start(_, message: Message):
+    await message.reply_text(
+        "🎵 **Telegram Music Bot**\n\n"
+        "Commands:\n"
+        "`/play <song name or link>` - Play music in VC\n"
+        "`/stop` - Stop music & leave VC"
+    )
+
+@bot.on_message(filters.command("play"))
+async def play(_, message: Message):
     if len(message.command) < 2:
-        message.reply("Please provide song name or link.")
-        return
+        return await message.reply("❌ Usage: `/play song name or link`")
 
+    chat_id = message.chat.id
     query = " ".join(message.command[1:])
-    message.reply(f"Downloading {query}...")
+
+    await message.reply("🔍 Searching & downloading...")
+
+    audio_file = download_audio(query)
+
     try:
-        file_path = download_song(query)
-        message.reply("Playing song now...")
-        # voice chat join + play
-        # pytgcalls.join_group_call(...)
+        await pytgcalls.join_group_call(
+            chat_id,
+            AudioPiped(
+                audio_file,
+                HighQualityAudio(),
+            ),
+        )
+        await message.reply("▶️ **Now Playing!**")
     except Exception as e:
-        message.reply(f"Error: {e}")
+        await message.reply(f"❌ Error: `{e}`")
 
-# /stop command
-@app.on_message(filters.command("stop") & filters.private)
-def stop_song(client, message):
-    # stop song in voice chat
-    message.reply("Stopped the song.")
-    # pytgcalls.leave_group_call(...)
+@bot.on_message(filters.command("stop"))
+async def stop(_, message: Message):
+    chat_id = message.chat.id
+    try:
+        await pytgcalls.leave_group_call(chat_id)
+        await message.reply("⏹ **Playback stopped**")
+    except:
+        await message.reply("❌ Nothing is playing")
 
-app.run()
+# ================= START ================= #
+
+async def main():
+    await bot.start()
+    await assistant.start()
+    await pytgcalls.start()
+    print("🎵 Music Bot Started")
+    await asyncio.Event().wait()
+
+asyncio.run(main())
