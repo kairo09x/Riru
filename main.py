@@ -1,33 +1,36 @@
+import asyncio
 from pyrogram import Client, filters
 import config
 from call import riru_call
+from dirr import dirr
+from youtube import youtube_setup, get_audio_link
 
-# Main Bot Client
-bot = Client(
-    "RiruBot",
-    api_id=config.API_ID,
-    api_hash=config.API_HASH,
-    bot_token=config.BOT_TOKEN
-)
+# 1. Sabse pehle folders setup aur cleaning
+dirr()
+youtube_setup()
 
-@bot.on_message(filters.command("start"))
-async def start_cmd(client, message):
-    await message.reply_text("Riru Music is Online! Use /play to start music.")
+bot = Client("RiruBot", api_id=config.API_ID, api_hash=config.API_HASH, bot_token=config.BOT_TOKEN)
 
-@bot.on_message(filters.command("play") & filters.group)
-async def play_cmd(client, message):
-    # Filhal hum ek dummy link test kar rahe hain
-    # Baad mein yahan YouTube search logic add karenge
-    await message.reply_text("Playing dummy track...")
-    dummy_link = "http://docs.evostream.com/sample_content/assets/sintel1m720p.mp4"
-    await riru_call.join_call(message.chat.id, dummy_link)
+@bot.on_message(filters.command("play"))
+async def play_handler(client, message):
+    query = " ".join(message.command[1:])
+    if not query:
+        return await message.reply("Gana likho! Example: /play Khairiyat")
+    
+    m = await message.reply("🔎 Searching...")
+    try:
+        link, title = await get_audio_link(query)
+        await riru_call.join_call(message.chat.id, link)
+        await m.edit(f"🎶 Playing: **{title}**")
+    except Exception as e:
+        await m.edit(f"Error: {e}")
 
-async def start_everything():
-    print("Starting Riru Music Bot...")
+async def run_bot():
     await bot.start()
     await riru_call.start()
-    print("Bot and Assistant are now Online!")
-    await asyncio.Event().wait() # Isse bot chalta rahega
+    print("Riru Music is now live!")
+    await asyncio.Event().wait()
 
 if __name__ == "__main__":
-    asyncio.get_event_loop().run_until_complete(start_everything())
+    loop = asyncio.get_event_loop()
+    loop.run_until_complete(run_bot())
